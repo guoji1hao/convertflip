@@ -4,23 +4,9 @@ Convert a Word report to PDF, extract a table from a PDF, or combine photos into
 
 ## Install
 
-Use Python 3.9 or later, a private OS account and HTTPS access to `fileconvert.page`. The Python script uses only the standard library. Choose one installation method. If a personal ConvertFlip skill already occupies the destination, keep it in place and install this version in a separate private workspace. Do not merge the two folders, copy private access files or overwrite the old installation.
+Choose the [1.0.2 release](https://github.com/guoji1hao/convertflip/releases/tag/v1.0.2) for setup instructions and the ZIP, or select ConvertFlip by `@guoji1hao` in [ClawHub](https://clawhub.ai/guoji1hao/skills/convertflip). Check that your chosen version is 1.0.2. Match the [ZIP checksum](https://fileconvert.page/static/convertflip-v1.0.2.zip.sha256) or the [four installed file hashes](https://fileconvert.page/static/convertflip-v1.0.2.sha256) against the corresponding SHA-256 values before first use. Stop on any mismatch. The installer runs separately from this skill.
 
-**Verify before first use.** Release 1.0.1 keeps browser reviews out of the conversation. Upgrade older copies before starting a new connection. Existing local access stays in place. Pending connections from earlier versions need to be restarted. Download the [release ZIP](https://github.com/guoji1hao/convertflip/releases/download/v1.0.1/convertflip-v1.0.1.zip) and compare its SHA-256 against the [independent checksum on fileconvert.page](https://fileconvert.page/static/convertflip-v1.0.1.zip.sha256). Use `Get-FileHash .\convertflip-v1.0.1.zip` on Windows or `shasum -a 256 convertflip-v1.0.1.zip` on macOS. On Linux use `sha256sum convertflip-v1.0.1.zip`. Stop on any mismatch. Extract the verified directory under `~/.agents/skills/` for Codex or `~/.claude/skills/` for Claude Code.
-
-If you use a package manager, you also trust that tool and its distribution channel. Check the installed files against the [four individual file hashes](https://fileconvert.page/static/convertflip-v1.0.1.sha256) before use. With Node.js available, Claude Code and Codex users can select their agent when prompted by the [skills CLI](https://github.com/vercel-labs/skills/blob/main/docs/commands.md).
-
-```sh
-npx skills@1.12.1 add guoji1hao/convertflip@v1.0.1 --skill convertflip
-```
-
-For OpenClaw, use its [Git installer](https://docs.openclaw.ai/tools/skills).
-
-```sh
-openclaw skills install git:guoji1hao/convertflip@v1.0.1
-```
-
-Start a fresh agent session. On a remote gateway, Python, file access and network access must be available where the agent runs. If its sandbox blocks access, use a trusted environment with those permissions.
+You need Python 3.9+, HTTPS access to `fileconvert.page` and a private OS account on the machine running the agent. The script uses the Python standard library. Keep your personal ConvertFlip package in its original workspace and use a separate workspace for this public skill. Upgrade a public copy under the same OS profile to keep access to previous tasks. Start a new agent session after installation.
 
 ## Try a report
 
@@ -34,9 +20,9 @@ For three reports, one result uses one conversion. As a guest you can choose one
 
 ## Private review
 
-You control sign-in, verification of unusual requests and early removal of cloud files. If you agree to open the local browser, the client can open the review directly on `https://fileconvert.page`. Review only a request you initiated. Check the account, device or batch ID before making a decision. Your assistant never needs access to the page. Closing a review leaves it unapproved.
+You decide whether to connect a device, verify an unusual request or remove cloud files early. Check the account, device or batch ID first. The review happens on `https://fileconvert.page`. A local Windows client can ask the system to open the page when you agree. Closing the page leaves the request unapproved.
 
-If no browser opens, use your own private terminal in the installed skill directory on the same machine and operating system account as the assistant. Run only the command that matches the pending action. Replace `python3` with `python` on Windows if needed.
+On macOS, Linux, WSL, remote hosts and sandboxes, or if the page fails to appear on Windows, open your own private terminal in the installed skill directory. Use the same machine and OS profile as the assistant. Choose the command for your pending action. On Windows you can substitute `python` for `python3`.
 
 | Pending action | Command for the person at the terminal |
 | --- | --- |
@@ -44,7 +30,7 @@ If no browser opens, use your own private terminal in the installed skill direct
 | Verify a guest request | `python3 -I scripts/convert.py --review verify` |
 | Review early removal | `python3 -I scripts/convert.py --review remove` |
 
-Check the prompt and follow the private link yourself. Do not share terminal output with the assistant or anyone else. A sign-in request lasts ten minutes. Verification and removal requests last up to five minutes. After deciding, return to the original assistant to continue. If you cannot access a private browser or terminal for this host, do not connect the account there.
+Check the prompt, type `YES` if the request matches, then open the private link yourself in a trusted browser. Do not share terminal output with the assistant or anyone else. A sign-in request lasts ten minutes. Verification and removal requests last up to five minutes. After deciding, return to the original assistant to continue. If you cannot access a private browser or terminal for this host, do not connect the account there.
 
 ## Twelve tools
 
@@ -67,6 +53,8 @@ The client is free to install. A guest has one successful conversion across all 
 You can wait for the next free reset or review [PayPal membership and current prices](https://fileconvert.page/app#/billing). The monthly plan costs US$3, with a US$1 first month for eligible accounts. Annual membership costs US$28.80. Either plan includes 500 conversions each month with no rollover. The script never takes payment.
 
 ## Privacy and recovery
+
+- The helper uses the standard HTTPS client and respects system proxy settings. Version 1.0.2 removes the Unix browser subprocess and the copy of its parent environment. It keeps host permission prompts in place. Use a trusted network and a private operating system profile.
 
 - Keep sensitive documents offline unless their owner permits cloud processing. Before confirmation, planning checks the service allowance and reads selected files locally. It sends no document bytes, paths or names. After confirmation, the service receives the selected bytes, generic filenames, tool options and task metadata. Documents can contain embedded personal information.
 - Guest originals and results expire 24 hours after upload. Free accounts default to 24 hours. Members can select one hour to seven days on the website. You can request earlier deletion. Access ends immediately on deletion or expiry, and storage cleanup runs separately. [Read the processing policy](https://fileconvert.page/en/privacy-processing).

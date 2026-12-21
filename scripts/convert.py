@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 import secrets
 import stat
-import subprocess
 import sys
 import tempfile
 import time
@@ -195,22 +194,12 @@ def transfer_error(exc, ref, identity):
 
 def open_browser(url):
     checked(url, re.escape(HOST + "/skill/") + r"(?:connect#[A-Z0-9]{8}|(?:verify|remove)#" + SECRET + ")")
+    if os.name != "nt":
+        return False  # Use --review in a private terminal on other hosts.
     try:
-        if os.name == "nt":
-            os.startfile(url)
-            return True
-        if sys.platform == "darwin":
-            args = ["/usr/bin/open"]
-        elif sys.platform.startswith("linux"):
-            args = ["/usr/bin/gio", "open"]
-        else:
-            return False
-        env = {k: v for k, v in os.environ.items() if k.upper() != "BROWSER"}
-        env["PATH"] = "/usr/bin:/bin"
-        return subprocess.run([*args, url], env=env, shell=False, timeout=8,
-                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL).returncode == 0
-    except (OSError, subprocess.SubprocessError):
+        os.startfile(url)
+        return True
+    except (OSError, NotImplementedError):
         return False
 
 
