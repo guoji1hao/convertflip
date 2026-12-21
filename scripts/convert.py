@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -28,6 +29,8 @@ INPUTS = {
 }
 MIB = 1024 * 1024
 SECRET = r"[A-Za-z0-9_-]{43}"
+FLOW = "browser-v1"
+REVIEW_KEYS = {"connect": "pair", "verify": "verify", "remove": "remove"}
 WINDOWS_PREFIX = "ConvertFlip/Public/"
 
 
@@ -160,7 +163,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def post(opener, context, method, body, token=None):
-    headers = {"Content-Type": "application/json", **context}
+    headers = {"Content-Type": "application/json", **context, "X-ConvertFlip-Flow": FLOW}
     if token:
         headers["Authorization"] = "Bearer " + token
     request = Request(HOST + "/v1/skill/public/" + method, json.dumps(body).encode(), headers)
@@ -171,7 +174,7 @@ def post(opener, context, method, body, token=None):
 def http_error(exc):
     code = {401: "REAUTHORIZE", 402: "QUOTA_EXCEEDED", 403: "PERMISSION_DENIED",
             404: "UNAVAILABLE", 413: "FILE_TOO_LARGE", 415: "UNSUPPORTED_FORMAT",
-            429: "RATE_LIMITED"}.get(exc.code, "REQUEST_FAILED")
+            426: "UPDATE_CLIENT", 429: "RATE_LIMITED"}.get(exc.code, "REQUEST_FAILED")
     try:
         detail = json.loads(exc.read(8192))["error"]["code"]
         if detail in {"MALFORMED_FILE", "FILE_TOO_LARGE", "UNSUPPORTED_FORMAT", "ZIP_BOMB_DETECTED",
@@ -190,6 +193,129 @@ def transfer_error(exc, ref, identity):
     return result
 
 
+def open_browser(url):
+    checked(url, re.escape(HOST + "/skill/") + r"(?:connect#[A-Z0-9]{8}|(?:verify|remove)#" + SECRET + ")")
+    try:
+        if os.name == "nt":
+            os.startfile(url)
+            return True
+        if sys.platform == "darwin":
+            args = ["/usr/bin/open"]
+        elif sys.platform.startswith("linux"):
+            args = ["/usr/bin/gio", "open"]
+        else:
+            return False
+        env = {k: v for k, v in os.environ.items() if k.upper() != "BROWSER"}
+        env["PATH"] = "/usr/bin:/bin"
+        return subprocess.run([*args, url], env=env, shell=False, timeout=8,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _record(store, kind):
+    key = REVIEW_KEYS[kind]
+    data = json.loads(store.get(key) or "null")
+    if data and (data.get("flow") != FLOW or data.get("purpose") != kind):
+        # Never resume a pairing started before private browser confirmation.
+        store[key] = None
+        return None
+    return data
+
+
+def _binding(record, token):
+    # Bind the ticket, purpose, expiry, owner and exact request or batch.
+    scope = {k: v for k, v in record.items() if k != "binding"}
+    return hmac.new(token.encode(), json.dumps(scope, sort_keys=True).encode(), "sha256").hexdigest()
+
+
+def _review_url(kind, record, store):
+    if not record or record["expires"] <= time.time():
+        raise Failure("REVIEW_EXPIRED")
+    if kind == "connect":
+        if store.get("account"):
+            raise Failure("REVIEW_CHANGED")
+        return CONNECT + "#" + checked(record["user"], r"[A-Z0-9]{8}")
+    owner = record["identity"]
+    if owner not in ("guest", "account"):
+        raise Failure("REVIEW_CHANGED")
+    token = store.get(owner)
+    if not token or not hmac.compare_digest(record["binding"], _binding(record, token)):
+        raise Failure("REVIEW_CHANGED")
+    return HOST + "/skill/" + kind + "#" + checked(record["ticket"], SECRET)
+
+
+def _launch(data, kind, record, store):
+    url = _review_url(kind, record, store)
+    return data.get("environment") == "local" and data.get("open_browser") is True and open_browser(url)
+
+
+def _request_review(kind, data, info, ref, identity, token, store):
+    status, field = (("verification_required", "verification_url") if kind == "verify"
+                     else ("review_required", "review_url"))
+    if info.get("status") != status:
+        raise Failure("REVIEW_UNAVAILABLE")
+    prefix = HOST + "/skill/" + kind + "#"
+    url = checked(info.get(field), re.escape(prefix) + SECRET)
+    ttl = min(300, int(info["expires_in"]))
+    record = dict(flow=FLOW, purpose=kind, identity=identity, ticket=url[len(prefix):],
+                  expires=int(time.time()) + ttl, **ref)
+    record["binding"] = _binding(record, token)
+    store[kind] = json.dumps(record)
+    return dict(status=status, browser_opened=_launch(data, kind, record, store), expires_in=ttl,
+                identity=identity, **ref)
+
+
+def _terminal():
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise Failure("PRIVATE_TERMINAL_REQUIRED")
+
+
+def review(kind, store):
+    _terminal()
+    if kind not in REVIEW_KEYS:
+        raise Failure("INVALID_REVIEW")
+    record = _record(store, kind)
+    _review_url(kind, record, store)
+    if kind == "connect":
+        client = record["context"]["X-ConvertFlip-Client"]
+        env = record["environment"]
+        if client not in CLIENTS or env not in ("local", "remote", "sandbox"):
+            raise Failure("REVIEW_CHANGED")
+        target = f"connect {client} ({env})"
+    elif kind == "verify":
+        target = "verify request " + identifier(record["request_id"])
+    else:
+        target = "review cloud deletion for batch " + identifier(record["batch_id"])
+    if input(f"Private terminal only. Type YES to show the link to {target}: ") != "YES":
+        raise Failure("REVIEW_CANCELLED")
+    _terminal()
+    if _record(store, kind) != record:
+        raise Failure("REVIEW_CHANGED")
+    print(_review_url(kind, record, store))
+
+
+def _clear_account(store):
+    store["pair"] = store["account"] = store["last_account"] = None
+    for key in ("verify", "remove"):
+        record = _record(store, key)
+        if record and record["identity"] == "account":
+            store[key] = None
+
+
+def disconnect(store):
+    _terminal()
+    account = store.get("account")
+    if input("Type YES to clear local account access and pending pairing on this host: ") != "YES":
+        raise Failure("DISCONNECT_CANCELLED")
+    _terminal()
+    if store.get("account") != account:
+        raise Failure("REVIEW_CHANGED")
+    _clear_account(store)
+    print("Signed out locally. Revoke device access at " + MANAGE)
+
+
 def pairing(data, opener, context, store):
     def connection(status):
         token = checked(store.get("account"), "cfsk_" + SECRET, "REAUTHORIZE")
@@ -204,11 +330,14 @@ def pairing(data, opener, context, store):
     if data["action"] == "logout":
         if data.get("confirmed") is not True:
             raise Failure("CONFIRM_LOGOUT")
-        store["pair"] = store["account"] = store["last_account"] = None
-        return {"status": "signed_out_locally", "revoke_url": MANAGE}
+        account = store.get("account")
+        if account and connection("connected")["status"] == "reauthorize" and store.get("account") == account:
+            _clear_account(store)
+            return {"status": "signed_out_locally", "revoke_url": MANAGE}
+        return {"status": "disconnect_required", "revoke_url": MANAGE}
     if store.get("account"):
         return connection("already_connected")
-    pending = json.loads(store.get("pair") or "null")
+    pending = _record(store, "connect")
     now = int(time.time())
     if data["action"] == "login":
         env = data.get("environment")
@@ -218,15 +347,16 @@ def pairing(data, opener, context, store):
         if (not pending or pending["expires"] <= now or pending["environment"] != env
                 or pending["context"] != context):
             guest = store.get("guest") if "X-ConvertFlip-Analytics" not in context else None
-            info = post(opener, context, "pair", {"client": client, "environment": env},
+            info = post(opener, context, "connect", {"client": client, "environment": env},
                         checked(guest, "cfg_" + SECRET) if guest else None)
             if info["verification_uri"] != CONNECT:
                 raise Failure("INVALID_PAIRING_RESPONSE")
-            pending = dict(device=checked(info["device_code"], SECRET), environment=env, context=context,
+            pending = dict(flow=FLOW, purpose="connect", device=checked(info["device_code"], SECRET),
+                           environment=env, context=context,
                            user=checked(info["user_code"], r"[A-Z0-9]{8}"), interval=max(5, int(info["interval"])),
                            expires=now + min(600, int(info["expires_in"])))
             store["pair"] = json.dumps(pending)
-        return dict(status="pending", user_code=pending["user"], verification_uri=CONNECT,
+        return dict(status="pending", browser_opened=_launch(data, "connect", pending, store),
                     expires_in=pending["expires"] - now, interval=pending["interval"], environment=env, client=client)
     if not pending:
         raise Failure("START_LOGIN_FIRST")
@@ -242,7 +372,8 @@ def pairing(data, opener, context, store):
     info = post(opener, context, "poll", {"device_code": checked(pending["device"], SECRET)})
     status = checked(info["status"], "pending|approved|denied|expired")
     if status == "pending":
-        return {"status": status, "interval": pending["interval"]}
+        return dict(status=status, browser_opened=False, interval=pending["interval"],
+                    expires_in=pending["expires"] - now, environment=pending["environment"], client=original)
     if status == "approved":
         store["account"] = checked(info["token"], "cfsk_" + SECRET)
     store["pair"] = None
@@ -435,10 +566,12 @@ def run(data, opener, store=None):
             raise Failure("CHECK_FILES_AND_ACCOUNT")
         state = call("prepare_conversions", {"request_id": request_id, "items": operations})
         if state["status"] == "verification_required":
-            url = checked(state["verification_url"], re.escape(HOST + "/skill/verify#") + SECRET)
-            return {"status": "verification_required", "verification_url": url, "request_id": request_id}
+            return _request_review("verify", data, state, {"request_id": request_id}, identity, token, store)
         ref = {"batch_id": identifier(state["batch_id"])}
         store["last_" + identity] = ref["batch_id"]
+        challenge = _record(store, "verify")
+        if challenge and challenge["request_id"] == request_id and challenge["identity"] == identity:
+            store["verify"] = None
         if state["status"] == "awaiting_upload":
             slots = state["uploads"]
             if [s["index"] for s in slots] != list(range(len(files))):
@@ -464,9 +597,7 @@ def run(data, opener, store=None):
     else:
         ref = {"batch_id": identifier(data["batch_id"])}
         if action == "delete":
-            if call("delete_conversions", ref).get("deleted") is not True:
-                raise Failure("DELETE_NOT_CONFIRMED")
-            return {**ref, "status": "deleted", "identity": identity}
+            return _request_review("remove", data, call("request_deletion", ref), ref, identity, token, store)
         state = call("cancel_conversions" if action == "cancel" else "conversion_status", ref)
     end, delay = time.monotonic() + wait, 2
     while state["status"] in ("queued", "running") and time.monotonic() + delay <= end:
@@ -507,11 +638,17 @@ def main():
         if sys.argv[1:] == ["--id"]:
             print(secrets.token_hex(16))
             return 0
-        if sys.argv[1:]:
-            raise Failure("USE_JSON_STDIN")
         root = Path(__file__).resolve().parents[1]
         if any((root / name).exists() for name in ("activation.txt", "device.txt")):
             raise Failure("PERSONAL_INSTALL_CONFLICT")
+        if len(sys.argv) == 3 and sys.argv[1] == "--review":
+            review(sys.argv[2], Credentials())
+            return 0
+        if sys.argv[1:] == ["--disconnect"]:
+            disconnect(Credentials())
+            return 0
+        if sys.argv[1:]:
+            raise Failure("USE_JSON_STDIN")
         raw = sys.stdin.buffer.read(262145)
         if len(raw) > 262144:
             raise Failure("REQUEST_TOO_LARGE")

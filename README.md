@@ -6,19 +6,21 @@ Convert a Word report to PDF, extract a table from a PDF, or combine photos into
 
 Use Python 3.9 or later, a private OS account and HTTPS access to `fileconvert.page`. The Python script uses only the standard library. Choose one installation method. If a personal ConvertFlip skill already occupies the destination, keep it in place and install this version in a separate private workspace. Do not merge the two folders, copy private access files or overwrite the old installation.
 
-For Claude Code or Codex, run the [skills CLI](https://github.com/vercel-labs/skills/blob/main/docs/commands.md) with Node.js available. Select your agent when prompted.
+**Verify before first use.** Release 1.0.1 keeps browser reviews out of the conversation. Upgrade older copies before starting a new connection. Existing local access stays in place. Pending connections from earlier versions need to be restarted. Download the [release ZIP](https://github.com/guoji1hao/convertflip/releases/download/v1.0.1/convertflip-v1.0.1.zip) and compare its SHA-256 against the [independent checksum on fileconvert.page](https://fileconvert.page/static/convertflip-v1.0.1.zip.sha256). Use `Get-FileHash .\convertflip-v1.0.1.zip` on Windows or `shasum -a 256 convertflip-v1.0.1.zip` on macOS. On Linux use `sha256sum convertflip-v1.0.1.zip`. Stop on any mismatch. Extract the verified directory under `~/.agents/skills/` for Codex or `~/.claude/skills/` for Claude Code.
+
+If you use a package manager, you also trust that tool and its distribution channel. Check the installed files against the [four individual file hashes](https://fileconvert.page/static/convertflip-v1.0.1.sha256) before use. With Node.js available, Claude Code and Codex users can select their agent when prompted by the [skills CLI](https://github.com/vercel-labs/skills/blob/main/docs/commands.md).
 
 ```sh
-npx skills add guoji1hao/convertflip@v1.0.0 --skill convertflip
+npx skills@1.12.1 add guoji1hao/convertflip@v1.0.1 --skill convertflip
 ```
 
 For OpenClaw, use its [Git installer](https://docs.openclaw.ai/tools/skills).
 
 ```sh
-openclaw skills install git:guoji1hao/convertflip@v1.0.0
+openclaw skills install git:guoji1hao/convertflip@v1.0.1
 ```
 
-Alternatively, copy this release into a new `convertflip` directory under `~/.agents/skills/` for Codex or `~/.claude/skills/` for Claude Code. Start a fresh agent session. On a remote gateway, Python, file access and network access must be available where the agent runs. If its sandbox blocks access, use a trusted environment with those permissions.
+Start a fresh agent session. On a remote gateway, Python, file access and network access must be available where the agent runs. If its sandbox blocks access, use a trusted environment with those permissions.
 
 ## Try a report
 
@@ -28,7 +30,21 @@ Alternatively, copy this release into a new `convertflip` directory under `~/.ag
 2. The script uploads the document over HTTPS and saves a verified PDF. If a PDF with that name already exists, it chooses a numbered name.
 3. Keep the batch ID to recover a result. You can ask the agent to download it again or delete the cloud files early. Download links expire within ten minutes. Your device can request fresh links while the files are retained.
 
-For three reports, one result uses one conversion. As a guest you can choose one first. If you want to continue, open [Connect a device](https://fileconvert.page/skill/connect), sign in with Google, check the client and execution environment, and enter the code shown by your own agent. Ask the same skill to process the remaining two reports. A new free account then has three conversions left that month.
+For three reports, one result uses one conversion. As a guest you can choose one first. If you want to continue, ask to connect your device, sign in with Google and review the account, client and execution environment. Ask the same skill to process the remaining two reports. A new free account then has three conversions left that month.
+
+## Private review
+
+You control sign-in, verification of unusual requests and early removal of cloud files. If you agree to open the local browser, the client can open the review directly on `https://fileconvert.page`. Review only a request you initiated. Check the account, device or batch ID before making a decision. Your assistant never needs access to the page. Closing a review leaves it unapproved.
+
+If no browser opens, use your own private terminal in the installed skill directory on the same machine and operating system account as the assistant. Run only the command that matches the pending action. Replace `python3` with `python` on Windows if needed.
+
+| Pending action | Command for the person at the terminal |
+| --- | --- |
+| Connect a device | `python3 -I scripts/convert.py --review connect` |
+| Verify a guest request | `python3 -I scripts/convert.py --review verify` |
+| Review early removal | `python3 -I scripts/convert.py --review remove` |
+
+Check the prompt and follow the private link yourself. Do not share terminal output with the assistant or anyone else. A sign-in request lasts ten minutes. Verification and removal requests last up to five minutes. After deciding, return to the original assistant to continue. If you cannot access a private browser or terminal for this host, do not connect the account there.
 
 ## Twelve tools
 
@@ -57,6 +73,6 @@ You can wait for the next free reset or review [PayPal membership and current pr
 - The client identifies its host application and installation source when known, and acknowledges verified downloads. To opt out of optional analytics, ask your agent to include `"analytics":false` in every command. A suspicious request can require a separate browser check before upload.
 - A random guest credential, connection state and recent batch references stay outside the skill folder in Windows Credential Manager or private `~/.convertflip` files on Unix. Keep the OS profile private. Reinstalling the skill preserves access. Losing the original profile or resetting an ephemeral sandbox can prevent guest recovery. Signing in keeps your previous guest files separate.
 - When a transfer fails, ask the agent to check the original batch, then retry the download into a writable directory. Include the guest identity if you signed in later. If a file changed before upload, confirm a new plan. Never share private download links or credentials.
-- To disconnect, [revoke the device](https://fileconvert.page/app#/integrations) using its eight-character suffix and ask the skill to sign out locally. Local sign-out alone leaves the remote device authorization intact.
+- To disconnect, save all pending downloads, then [revoke the device](https://fileconvert.page/app#/integrations) using its eight-character suffix. In your own private terminal, run `python3 -I scripts/convert.py --disconnect` to clear local account access. This keeps the guest identity. Local sign-out alone leaves the remote device authorization intact.
 
 See [the skill instructions](SKILL.md) for the JSON interface. The client is distributed under [MIT-0](LICENSE).
